@@ -1,0 +1,74 @@
+// 팀원용 관리자 페이지: 응답 현황, 시험 바로가기, 피규어 미리보기, 이 기기 기록 지우기
+import { SUPABASE, TEAMS, TOTAL } from './config.js';
+
+const KEYS = ['hai_survey_session', 'hai_survey_done', 'hai_test_db'];
+const TEAM_NAME = { t1: 'T1', geng: '젠지' };
+
+// ---------- 1. 응답 현황 ----------
+async function loadStats() {
+  const box = document.getElementById('stats');
+  try {
+    const r = await fetch(`${SUPABASE.url}/rest/v1/rpc/survey_stats`, {
+      method: 'POST', headers: { apikey: SUPABASE.anonKey, 'Content-Type': 'application/json' }, body: '{}',
+    });
+    if (r.status === 404) {
+      box.innerHTML = '<p class="muted">현황 함수가 아직 없어요. Supabase SQL Editor에서 <b>supabase/stats.sql</b>을 한 번 실행해 주세요.</p>';
+      return;
+    }
+    if (!r.ok) throw new Error(await r.text());
+    const s = await r.json();
+    const cell = (l, o) => s.byCell[`${l}-${o}`] || 0;
+    box.innerHTML = `
+      <div class="stat"><span>완료 (분석 대상 후보)</span><b>${s.completed} / ${TOTAL}</b></div>
+      <div class="stat"><span>T1 팬 · 젠지 팬 완료</span><b>${s.byTeam.t1 || 0} · ${s.byTeam.geng || 0}</b></div>
+      <div class="stat"><span>그 밖의 팀·없음 완료</span><b>${s.completed - (s.byTeam.t1 || 0) - (s.byTeam.geng || 0)}</b></div>
+      <div class="stat"><span>시작했지만 미완료</span><b>${s.started - s.completed - s.withdrawn}</b></div>
+      <div class="stat"><span>응답 삭제 요청</span><b>${s.withdrawn}</b></div>
+      <div class="stat"><span>시험용(pilot) 응답 · 발급된 피규어</span><b>${s.pilot} · ${s.figures}</b></div>
+      <p class="muted" style="margin:12px 0 6px">칸별 완료 (T1·젠지 팬만) — 위: 표시 없음, 아래: 표시 있음 / 순서 ①~④</p>
+      <div class="cells">${[0, 1].map(l => [1, 2, 3, 4].map(o => `<div>${l ? '표시' : '없음'} ${'①②③④'[o - 1]}<br><b>${cell(l, o)}</b></div>`).join('')).join('')}</div>
+      <p class="muted" style="margin:10px 0 0">${new Date().toLocaleString('ko-KR')} 기준 · <a href="#" id="reload" style="color:inherit">새로고침</a></p>`;
+    document.getElementById('reload').addEventListener('click', e => { e.preventDefault(); loadStats(); });
+  } catch (err) {
+    box.innerHTML = `<p class="err">현황을 불러오지 못했어요: ${String(err.message).slice(0, 120)}</p>`;
+  }
+}
+loadStats();
+
+// ---------- 3. 피규어 미리보기 ----------
+const pick = { team: 't1', tier: 'normal' };
+for (const [id, key] of [['teamPick', 'team'], ['tierPick', 'tier']]) {
+  document.querySelectorAll(`#${id} .opt`).forEach(b => b.addEventListener('click', () => {
+    pick[key] = b.dataset.v;
+    document.querySelectorAll(`#${id} .opt`).forEach(x => x.classList.toggle('on', x === b));
+    document.body.dataset.theme = pick.team;
+    updateLinks();
+  }));
+}
+const noInput = document.getElementById('noPick');
+noInput.addEventListener('input', updateLinks);
+function updateLinks() {
+  const no = Math.min(TOTAL, Math.max(1, parseInt(noInput.value, 10) || 1));
+  const hash = `#team=${pick.team}&tier=${pick.tier}&no=${no}&color=${TEAMS[pick.team].figure.main.slice(1)}`;
+  document.getElementById('openCapsule').href = `figure.html?open=1${hash}`;
+  document.getElementById('openFigure').href = `figure.html${hash}`;
+}
+updateLinks();
+document.body.dataset.theme = pick.team;
+
+// ---------- 4. 이 기기 기록 ----------
+function showLocal() {
+  let session = null;
+  try { session = JSON.parse(localStorage.getItem(KEYS[0])); } catch { /* 없음 */ }
+  const done = localStorage.getItem(KEYS[1]);
+  document.getElementById('local').textContent = [
+    `설문 진행: ${session ? `${session.step} 단계${session.team ? ` · ${TEAM_NAME[session.team] || session.team} 팬` : ''}${session.device?.pilot ? ' · 시험용' : ''}` : '없음'}`,
+    `받은 피규어: ${done ? done.replace('figure.html#', '') : '없음'}`,
+  ].join('\n');
+}
+showLocal();
+document.getElementById('clear').addEventListener('click', () => {
+  KEYS.forEach(k => localStorage.removeItem(k));
+  showLocal();
+  document.getElementById('clearMsg').textContent = '지웠어요. 이제 이 기기에서 설문을 처음부터 다시 할 수 있어요. (서버에 저장된 응답은 그대로예요)';
+});

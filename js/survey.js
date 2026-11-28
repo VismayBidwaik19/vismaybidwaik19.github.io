@@ -99,7 +99,6 @@ const screens = {
       </ul></div>
       <label class="check"><input type="checkbox" id="age"><span>만 19세 이상이에요</span></label>
       <label class="check"><input type="checkbox" id="agree"><span>위 내용을 읽었고, 연구 참여에 동의해요</span></label>
-      <p class="muted">HAI 팀 프로젝트 · 서형석 · 음유현 · 권순홍</p>
     </section>${nextButton('시작하기')}`;
     const next = document.getElementById('next');
     const upd = () => { next.disabled = !(age.checked && agree.checked); };
@@ -205,8 +204,7 @@ const screens = {
         <p>그중 하나는 <b>일부러 한 팀의 편을 들도록</b> 만들었어요. 해설의 관점이 시청의 재미와 신뢰에 어떤 영향을 주는지 알아보기 위해서예요. 일부 참가자에게는 해설의 관점을 알려주는 표시도 함께 보여 드렸어요.</p>
         <p style="margin:0">해설 속 평가나 감정 표현은 실제 선수·팀에 대한 연구진의 의견이 아니에요.</p>
       </div>
-      <p class="muted">응답을 연구에서 빼고 싶다면 아래 버튼을 눌러 주세요. 피규어는 그대로 받을 수 있어요.</p>
-      <button type="button" class="opt" id="withdraw">내 응답을 연구에서 빼 주세요</button>
+      <p class="muted">실험 의도를 알고 나서 응답을 연구에서 빼고 싶다면 <button type="button" class="linkish" id="withdraw">여기를 눌러 주세요</button>. 피규어는 그대로 받을 수 있어요.</p>
       <p id="wmsg" class="muted"></p>
     </section>${nextButton('🎁 내 피규어 받으러 가기')}`;
     document.getElementById('withdraw').addEventListener('click', async e => {
@@ -241,10 +239,9 @@ function clip(i) {
     <div class="kicker">ROUND ${i + 1} / 2</div>
     <h1>${i === 0 ? '첫 번째' : '두 번째'} 장면</h1>
     <p class="muted">🔊 소리를 켜고 끝까지 봐 주세요. 영상이 끝나면 다음으로 넘어갈 수 있어요.</p>
+    <div class="bc-bar"><span class="live"><i></i>REPLAY</span>${showLabel ? `<span class="label">${LABELS[version]}</span>` : ''}</div>
     <div class="broadcast">
       <video id="vid" playsinline webkit-playsinline preload="auto" src="${STIMULI[scene][version]}"></video>
-      <div class="live"><i></i><b>REPLAY</b></div>
-      ${showLabel ? `<div class="label">${LABELS[version]}</div>` : ''}
       <button type="button" class="play" id="play"><div><span>▶</span><em>탭해서 재생</em></div></button>
       <div class="vbar"><div id="vfill"></div></div>
     </div>

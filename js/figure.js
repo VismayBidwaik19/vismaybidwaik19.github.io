@@ -157,7 +157,7 @@ function paintPlate() {
   g.strokeStyle = fig().accent; g.lineWidth = 6; g.strokeRect(5, 5, 502, 86);
   g.fillStyle = fig().accent;
   g.font = '800 44px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(`No. ${String(state.no || 0).padStart(2, '0')} / ${TOTAL}`, 256, 50);
+  g.fillText(`No.${String(state.no || 0).padStart(2, '0')} · ${TOTAL}개 한정`, 256, 50);
   plateTex.needsUpdate = true;
 }
 
@@ -550,7 +550,9 @@ document.querySelectorAll('#teamSeg button').forEach(b => b.addEventListener('cl
 function refreshAll() {
   if (!state.color) state.color = fig().main;
   document.querySelectorAll('#teamSeg button').forEach(b => b.classList.toggle('on', b.dataset.team === state.team));
-  document.getElementById('serial').textContent = state.no ? `No. ${String(state.no).padStart(2, '0')} / ${TOTAL}` : `No. -- / ${TOTAL}`;
+  // 번호 = 설문을 끝낸 순서. "40개 한정 중 몇 번째"로 풀어서 보여 준다
+  document.getElementById('serial').textContent = state.no ? `${TOTAL}개 한정 · ${state.no}번째` : `${TOTAL}개 한정`;
+  document.getElementById('serialNote').textContent = state.no ? `연구에 참여한 ${state.no}번째 분께 발급된 피규어예요 (전체 ${TOTAL}개 한정)` : '';
   applyColors();
   if (state.tier) { applyTier(); if (revealed) setAmbientSparkles(); } // 개봉 전에는 등급이 드러나지 않게
   if (revealed) writeHash();
@@ -600,7 +602,7 @@ document.getElementById('saveCard').addEventListener('click', () => {
   g.fillStyle = f.accent; g.font = '900 120px system-ui, sans-serif';
   g.fillText(`No. ${String(state.no).padStart(2, '0')}`, W / 2, H - 175);
   g.fillStyle = '#ffffff'; g.font = '800 44px system-ui, sans-serif';
-  g.fillText(`${TIERS.find(x => x.key === state.tier).label} · ${f.label} / ${TOTAL}`, W / 2, H - 100);
+  g.fillText(`${TIERS.find(x => x.key === state.tier).label} · ${TOTAL}개 한정 중 ${state.no}번째`, W / 2, H - 100);
   g.fillStyle = 'rgba(255,255,255,.6)'; g.font = '400 24px system-ui, sans-serif';
   g.fillText('AI로 생성한 비상업적 연구 보상 이미지', W / 2, H - 52);
   c.toBlob(b => deliver(b, fileBase() + '.png'), 'image/png');

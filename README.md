@@ -28,6 +28,11 @@ HAI 팀 프로젝트 「내 편만 드는 AI 해설자」의 온라인 실험 �
 3. `SCENE_CHECK`: 장면별 내용 확인 문항
 4. 피규어 모델: 지금은 three.js 도형으로 만든 임시 모델. Meshy로 만든 GLB로 교체한다.
 
+## 관리자 페이지
+`admin.html` (https://ai-caster-lab.github.io/admin.html, 링크 공유 금지)
+- 응답 현황: 완료 수(40명 목표), 팀별·칸별 완료 수, 미완료, 삭제 요청, 시험용 응답 수. 처음 한 번 `supabase/stats.sql`을 실행해야 보인다
+- 설문 시험 바로가기, 피규어 미리보기(팀·등급·번호 선택), 이 기기 기록 지우기
+
 ## 팀원 시험용 주소
 - `index.html?fast=1` 처음부터 다시 + 영상을 끝까지 안 봐도 넘어감 (FAST TEST 표시)
 - `index.html?retake=1` 처음부터 다시 (영상은 끝까지)
