@@ -48,7 +48,7 @@ for (const [id, key] of [['teamPick', 'team'], ['tierPick', 'tier']]) {
 const noInput = document.getElementById('noPick');
 noInput.addEventListener('input', updateLinks);
 function updateLinks() {
-  const no = Math.min(TOTAL, Math.max(1, parseInt(noInput.value, 10) || 1));
+  const no = Math.max(1, parseInt(noInput.value, 10) || 1);
   const hash = `#team=${pick.team}&tier=${pick.tier}&no=${no}&color=${TEAMS[pick.team].figure.main.slice(1)}`;
   document.getElementById('openCapsule').href = `figure.html?open=1${hash}`;
   document.getElementById('openFigure').href = `figure.html${hash}`;
