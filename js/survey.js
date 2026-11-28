@@ -255,7 +255,7 @@ function clip(i) {
   const next = document.getElementById('next');
   const stat = S.video[i] = S.video[i] || { scene, version, plays: 0, pauses: 0, seekBlocked: 0, ended: false };
   let maxT = 0;
-  next.disabled = !stat.ended;
+  next.disabled = !stat.ended && !S.fast;
 
   play.addEventListener('click', () => {
     v.play().then(() => { play.classList.add('hidden'); stat.plays++; }).catch(() => { play.querySelector('em').textContent = '다시 탭해 주세요'; });
@@ -322,12 +322,20 @@ function render() {
 }
 
 const done = localStorage.getItem(DONE_KEY);
-// ?retake=1 은 팀원 시험용 다시 하기. 이렇게 시작한 응답은 pilot으로 표시해 분석에서 뺀다.
-const retake = new URLSearchParams(location.search).get('retake') === '1';
+// 팀원 시험용 (이렇게 시작한 응답은 pilot으로 표시해 분석에서 뺀다)
+//   ?retake=1 처음부터 다시 하기
+//   ?fast=1   다시 하기 + 영상을 끝까지 안 봐도 넘어갈 수 있음
+const params = new URLSearchParams(location.search);
+const fast = params.get('fast') === '1';
+const retake = fast || params.get('retake') === '1';
 if (retake) {
   localStorage.removeItem(SESSION_KEY); localStorage.removeItem(DONE_KEY);
-  S = newSession(); S.device.pilot = true; persist();
+  S = newSession(); S.device.pilot = true; S.fast = fast; persist();
   history.replaceState(null, '', location.pathname);
+}
+if (S.fast) {
+  const b = document.getElementById('testBadge');
+  b.textContent = 'FAST TEST'; b.classList.remove('hidden');
 }
 if (done && !retake) {
   app.innerHTML = `<section class="screen">
