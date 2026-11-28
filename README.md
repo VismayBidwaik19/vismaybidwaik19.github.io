@@ -3,7 +3,7 @@
 HAI 팀 프로젝트 「내 편만 드는 AI 해설자」의 온라인 실험 사이트.
 설문을 끝까지 마치면 넘버링된 3D 피규어를 받는다.
 
-- 설문: `index.html` (https://soonhong99.github.io/hai-figure-site/)
+- 설문: `index.html` (https://ai-caster-lab.github.io/)
 - 피규어: `figure.html` (설문 완료 후 자동 이동. 받은 링크로 언제든 다시 열 수 있음)
 
 ## 설문 흐름
