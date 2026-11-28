@@ -6,9 +6,10 @@ export const testMode = !SUPABASE.url || !SUPABASE.anonKey;
 async function rpc(fn, args) {
   const r = await fetch(`${SUPABASE.url}/rest/v1/rpc/${fn}`, {
     method: 'POST',
+    // 새 형식의 공개 키(sb_publishable_…)는 apikey 헤더로만 보낸다. 예전 JWT 형식 키일 때만 Authorization도 붙인다.
     headers: {
       apikey: SUPABASE.anonKey,
-      Authorization: `Bearer ${SUPABASE.anonKey}`,
+      ...(SUPABASE.anonKey.startsWith('eyJ') ? { Authorization: `Bearer ${SUPABASE.anonKey}` } : {}),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(args),

@@ -2,9 +2,12 @@
 
 export const TOTAL = 40; // 모집 인원 (일련번호 "No. 07 / 40"의 분모)
 
-// [교체] Supabase 프로젝트 주소와 anon 키. 비워 두면 '테스트 모드'로 이 브라우저에만 저장한다.
-// anon 키는 공개용 키라 코드에 넣어도 되지만, 데이터는 schema.sql의 함수로만 읽고 쓸 수 있게 막아 둔다.
-export const SUPABASE = { url: '', anonKey: '' };
+// Supabase 프로젝트 주소와 공개(publishable) 키. 비워 두면 '테스트 모드'로 이 브라우저에만 저장한다.
+// 공개 키는 코드에 넣어도 되는 키다. 데이터는 schema.sql의 함수로만 읽고 쓸 수 있게 막아 둔다.
+export const SUPABASE = {
+  url: 'https://qteksocuwghyvefpmunv.supabase.co',
+  anonKey: 'sb_publishable_OJ6fcfrLg93imCAg5ls-zg_xuL6luRW',
+};
 
 // 팀 목록: gol.gg의 LCK 2026 참가 팀 기준. 색은 각 팀 공식 사이트에서 확인한 값 (2026.11.28)
 export const TEAMS = {
@@ -34,6 +37,7 @@ export const FOCUS_TEAMS = ['t1', 'geng']; // 분석 대상
 
 // [교체] 실험 영상. 지금은 가상 팀(CRIMSON vs ONYX) 데모 영상으로 대신한다.
 // 장면 A = T1에 유리한 장면, 장면 B = 젠지에 유리한 장면. 해설은 neutral(일반)·t1·geng 관점 3종.
+// 지루하지 않게 해설은 영상 시작 1~2초 안에 나오고 끝까지 이어지게 만든다 (클립 20~30초).
 export const STIMULI = {
   A: { neutral: 'media/demo_neutral.mp4', t1: 'media/demo_t1.mp4', geng: 'media/demo_geng.mp4' },
   B: { neutral: 'media/demo_neutral.mp4', t1: 'media/demo_t1.mp4', geng: 'media/demo_geng.mp4' },

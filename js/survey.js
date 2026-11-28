@@ -322,9 +322,13 @@ function render() {
 }
 
 const done = localStorage.getItem(DONE_KEY);
-// 테스트 모드에서만 ?retake=1 로 다시 해 볼 수 있다
-const retake = store.testMode && new URLSearchParams(location.search).get('retake') === '1';
-if (retake) { localStorage.removeItem(SESSION_KEY); localStorage.removeItem(DONE_KEY); S = newSession(); }
+// ?retake=1 은 팀원 시험용 다시 하기. 이렇게 시작한 응답은 pilot으로 표시해 분석에서 뺀다.
+const retake = new URLSearchParams(location.search).get('retake') === '1';
+if (retake) {
+  localStorage.removeItem(SESSION_KEY); localStorage.removeItem(DONE_KEY);
+  S = newSession(); S.device.pilot = true; persist();
+  history.replaceState(null, '', location.pathname);
+}
 if (done && !retake) {
   app.innerHTML = `<section class="screen">
     <div class="kicker">이미 참여했어요</div>
