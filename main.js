@@ -5,10 +5,11 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 
 const TEAMS = {
-  t1: { label: 'RED', main: '#c8102e', dark: '#141418', accent: '#d4af37', rim: '#ff3355', bg: ['#4a0812', '#0d0f14'],
-        swatches: ['#c8102e', '#8b0a1f', '#141418', '#f2f2f2', '#d4af37'] },
-  geng: { label: 'GOLD', main: '#c9a227', dark: '#121212', accent: '#f4e3a1', rim: '#ffd36e', bg: ['#4a3806', '#0d0f14'],
-          swatches: ['#c9a227', '#a58721', '#121212', '#f4e3a1', '#6b5a1e'] },
+  // 색은 각 팀 공식 사이트(t1.gg, geng.gg)에서 실제로 쓰는 값 (2026.11.28 확인)
+  t1: { label: 'RED', main: '#e2012b', dark: '#0a0a0a', accent: '#d4af37', rim: '#ff2a4d', bg: ['#4a0610', '#050505'],
+        swatches: ['#e2012b', '#8b0a1f', '#0a0a0a', '#ffffff', '#d4af37'] },
+  geng: { label: 'GOLD', main: '#d2b883', dark: '#0a0a0a', accent: '#d2b883', rim: '#f2dfb4', bg: ['#3a3020', '#050505'],
+          swatches: ['#d2b883', '#a8905f', '#0a0a0a', '#ffffff', '#5c4f36'] },
 };
 const TIERS = [
   { key: 'legendary', label: 'LEGENDARY', p: 0.10 },
