@@ -49,7 +49,7 @@ const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
-const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 40); // near·far를 좁혀 깊이 정밀도를 높인다
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x222233, 0.35));
 const key = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -140,16 +140,17 @@ function textCanvas(w, h) {
 }
 
 // 받침대 (육각형) + 앞 명판 + 바닥 각인
-const base = mesh(new THREE.CylinderGeometry(0.95, 1.0, 0.18, 6), mat.dark, 0, 0.09, 0);
+// 면끼리 겹치면 깊이 계산이 엇갈려 혼자 깜빡거린다(z-fighting). 그래서 옆면은 수직으로, 테두리·명판·각인은 서로 떨어뜨려 둔다.
+const base = mesh(new THREE.CylinderGeometry(0.97, 0.97, 0.16, 6), mat.dark, 0, 0.1, 0);
 base.rotation.y = Math.PI / 6;
 figure.add(base);
-const baseRim = mesh(new THREE.CylinderGeometry(1.0, 1.03, 0.05, 6), mat.accent, 0, 0.025, 0);
+const baseRim = mesh(new THREE.CylinderGeometry(1.02, 1.04, 0.04, 6), mat.accent, 0, 0.02, 0);
 baseRim.rotation.y = Math.PI / 6;
 figure.add(baseRim);
 
 const [plateCanvas, plateTex] = textCanvas(512, 96);
-figure.add(mesh(new THREE.PlaneGeometry(0.86, 0.16),
-  new THREE.MeshStandardMaterial({ name: 'plate', map: plateTex, metalness: 0.4, roughness: 0.4 }), 0, 0.1, 0.855));
+figure.add(mesh(new THREE.PlaneGeometry(0.72, 0.135),
+  new THREE.MeshStandardMaterial({ name: 'plate', map: plateTex, metalness: 0.4, roughness: 0.4 }), 0, 0.11, 0.853));
 function paintPlate() {
   const g = plateCanvas.getContext('2d');
   g.fillStyle = '#0b0b0e'; g.fillRect(0, 0, 512, 96);
@@ -162,7 +163,7 @@ function paintPlate() {
 
 const [stampCanvas, stampTex] = textCanvas(512, 512);
 const stamp = mesh(new THREE.CircleGeometry(0.72, 48),
-  new THREE.MeshStandardMaterial({ name: 'stamp', map: stampTex, roughness: 0.7 }), 0, -0.002, 0);
+  new THREE.MeshStandardMaterial({ name: 'stamp', map: stampTex, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 }), 0, -0.012, 0);
 stamp.rotation.x = Math.PI / 2; // 아래를 향함: 피규어를 뒤집으면 보이는 바닥 각인
 figure.add(stamp);
 function paintStamp() {
@@ -358,11 +359,25 @@ const coreLight = new THREE.PointLight('#ffffff', 0, 8);
 coreLight.position.set(0, 1.2, 1.2);
 scene.add(coreLight);
 
-let taps = 0, capShake = 0, opening = -1;
+let taps = 0, capShake = 0, opening = -1, warmed = false;
+// 개봉 순간에 피규어 재질의 셰이더를 처음 만들면 화면이 멈칫한다. 캡슐이 보이는 동안 미리 만들어 둔다.
+const warmDots = makeSparkles(1);
+warmDots.material.opacity = 0;
+scene.add(warmDots);
+function warmUp() {
+  if (warmed || !state.tier) return;
+  warmed = true;
+  refreshAll();
+  figure.visible = true;
+  if (renderer.compileAsync) renderer.compileAsync(scene, camera).catch(() => {});
+  else renderer.compile(scene, camera);
+  figure.visible = false;
+}
 function tapCapsule() {
   if (revealed || opening >= 0) return;
   if (!state.tier) state.tier = rollTier();                          // 시제품 단독 실행일 때만
   if (!state.no) state.no = Math.floor(Math.random() * TOTAL) + 1;   // 설문을 거치면 서버가 정한 값이 온다
+  warmUp();
   taps++;
   capShake = 0.6 + taps * 0.25;
   const c = new THREE.Color(taps >= 2 ? TIER_COLOR[state.tier] : '#ffffff');
@@ -373,7 +388,6 @@ function tapCapsule() {
   if (navigator.vibrate) navigator.vibrate(25 + taps * 15);
   document.querySelectorAll('#tapDots i').forEach((d, i) => d.classList.toggle('on', i < taps));
   if (taps >= 3) {
-    refreshAll();
     opening = 0;
     document.getElementById('openBtn').disabled = true;
   }
@@ -405,9 +419,9 @@ resize();
 // 손가락이 움직인 만큼 그대로 따라온다: 좌우 = 피규어 세로축 회전, 위아래 = 앞뒤로 젖히기(±83°, 정수리·발밑까지).
 // 손을 놓으면 스프링처럼 부드럽게 원래 자세로 돌아온다 (살짝 튕긴 뒤 자리 잡음).
 const AX_Y = new THREE.Vector3(0, 1, 0), AX_X = new THREE.Vector3(1, 0, 0);
-const REST_YAW = 0.35, PITCH_MAX = 1.45;
+const REST_YAW = 0.35, PITCH_MAX = 1.45, AUTO_SPIN_START = 0.45;
 const SPRING_K = 14, SPRING_C = 2 * 0.78 * Math.sqrt(SPRING_K); // 감쇠비 0.78: 한 번 살짝 지나쳤다가 멈춤
-let yaw = REST_YAW, pitch = 0, vYaw = 0, vPitch = 0;
+let yaw = REST_YAW, pitch = 0, vYaw = AUTO_SPIN_START, vPitch = 0;
 let dragVel = { yaw: 0, pitch: 0, t: 0 };
 const pointers = new Map();
 let pinch0 = null, tapStart = null, lastTap = 0;
@@ -466,17 +480,17 @@ canvas.addEventListener('wheel', e => {
   placeCamera();
 }, { passive: false });
 
+const AUTO_SPIN = 0.45; // 손을 놓으면 천천히 오른쪽으로 계속 돈다 (rad/s)
 function springBack(dt, now) {
-  // 여러 바퀴 돌렸어도 가장 가까운 '정면'으로 돌아온다. 쉬는 동안에는 숨 쉬듯 아주 조금 흔들린다
-  const turns = Math.round((yaw - REST_YAW) / (Math.PI * 2));
-  const yawTarget = REST_YAW + turns * Math.PI * 2 + Math.sin(now / 1700) * 0.12;
-  const pitchTarget = Math.sin(now / 1300) * 0.04;
-  vYaw += (SPRING_K * (yawTarget - yaw) - SPRING_C * vYaw) * dt;
-  vPitch += (SPRING_K * (pitchTarget - pitch) - SPRING_C * vPitch) * dt;
+  // 앞뒤 젖힘은 스프링처럼 똑바로 돌아오고, 좌우 회전은 튕긴 속도가 잦아들며 자동 회전으로 이어진다
+  vYaw += (AUTO_SPIN - vYaw) * Math.min(1, dt * 1.6);
   yaw += vYaw * dt;
+  const pitchTarget = Math.sin(now / 1300) * 0.04;
+  vPitch += (SPRING_K * (pitchTarget - pitch) - SPRING_C * vPitch) * dt;
   pitch = THREE.MathUtils.clamp(pitch + vPitch * dt, -PITCH_MAX, PITCH_MAX);
+  // 두 손가락으로 확대했던 것도 놓으면 천천히 원래 크기로
+  if (Math.abs(zoom - 1) > 0.002) { zoom += (1 - zoom) * Math.min(1, dt * 2.5); placeCamera(); }
 }
-function resetView() { zoom = 1; placeCamera(); }
 
 function shake() {
   if (hopY === 0) hopV = 3.2;
@@ -532,7 +546,6 @@ document.querySelectorAll('#teamSeg button').forEach(b => b.addEventListener('cl
   state.color = fig().main;
   refreshAll();
 }));
-document.getElementById('resetBtn').addEventListener('click', resetView);
 
 function refreshAll() {
   if (!state.color) state.color = fig().main;
@@ -698,7 +711,7 @@ function tick() {
 
   if (ambient) {
     ambient.rotation.y += dt * 0.25;
-    ambient.material.opacity = 0.65 + Math.sin(now / 260) * 0.35;
+    ambient.material.opacity = 0.8 + Math.sin(now / 900) * 0.1; // 전체가 한꺼번에 깜빡이지 않게 은은하게
   }
   updateBursts(dt);
   renderer.render(scene, camera);
@@ -712,5 +725,6 @@ if (fromLink && !openFresh) {
 } else {
   if (!fromLink) state.color = fig().main;
   refreshAll();
+  setTimeout(warmUp, 300);
 }
 tick();
