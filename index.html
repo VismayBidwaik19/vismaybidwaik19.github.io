@@ -3,65 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0d0f14">
-  <title>나만의 피규어 — 시제품</title>
-  <link rel="stylesheet" href="style.css">
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
-    }
-  }
-  </script>
+  <meta name="theme-color" content="#050505">
+  <title>AI 해설 시청 연구</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+  <link rel="stylesheet" href="css/survey.css">
 </head>
-<body>
-  <canvas id="stage"></canvas>
-
-  <header class="top">
-    <div class="brand">HAI 2026 · 연구 참여 기념</div>
-    <div id="serial" class="serial">No. -- / 40</div>
+<body data-theme="neutral">
+  <div class="bg" aria-hidden="true"><div class="glow"></div><div class="lines"></div></div>
+  <div id="sweep" class="sweep" aria-hidden="true"></div>
+  <header class="bar">
+    <span class="bar-title">AI 해설 시청 연구</span>
+    <span id="testBadge" class="test hidden">TEST MODE</span>
   </header>
-
-  <!-- 개봉 전 -->
-  <section id="intro" class="intro">
-    <p class="intro-title">설문 완료!</p>
-    <p class="intro-sub">나만의 피규어 캡슐이 도착했어요</p>
-    <button id="openBtn" class="primary">캡슐 열기</button>
-    <p class="odds">레전더리 10% · 레어 30% · 노멀 60%</p>
-  </section>
-
-  <!-- 개봉 후 -->
-  <section id="panel" class="panel hidden">
-    <div class="row tier-row">
-      <span id="tierBadge" class="tier">NORMAL</span>
-      <button id="tiltBtn" class="ghost">📱 기울여서 보기</button>
-    </div>
-    <p class="hint">손가락으로 돌리고, 폰을 기울이거나 흔들어 보세요</p>
-
-    <div class="row">
-      <span class="label">팀 테마</span>
-      <div class="seg" id="teamSeg">
-        <button data-team="t1" class="on">레드 (T1)</button>
-        <button data-team="geng">골드 (젠지)</button>
-      </div>
-    </div>
-
-    <div class="row">
-      <span class="label">도색</span>
-      <div class="swatches" id="swatches"></div>
-      <input type="color" id="customColor" value="#e2012b" aria-label="원하는 색 고르기">
-    </div>
-
-    <div class="row save">
-      <button id="saveCard">🖼 카드 저장</button>
-      <button id="saveVideo">🎬 360° 영상</button>
-      <button id="saveGlb">🧊 3D 파일</button>
-      <button id="copyLink">🔗 내 링크</button>
-    </div>
-    <p id="toast" class="toast"></p>
-  </section>
-
-  <script type="module" src="main.js"></script>
+  <div class="progress" aria-hidden="true"><div id="progressFill"></div></div>
+  <main id="app" class="app"></main>
+  <script type="module" src="js/survey.js"></script>
 </body>
 </html>

@@ -1,0 +1,336 @@
+// 설문 흐름: 동의 → 응원 팀 → 사전 문항 → 영상 1 → 평가 1 → 영상 2 → 평가 2 → 사후 문항 → 사후 설명 → 피규어
+import { TEAMS, FOCUS_TEAMS, STIMULI, SCENE_CHECK, LABELS, ORDERS, FAN_CHECK } from './config.js';
+import * as store from './store.js';
+
+const STEPS = ['consent', 'team', 'profile', 'clip0', 'rate0', 'clip1', 'rate1', 'post', 'debrief'];
+const SESSION_KEY = 'hai_survey_session';
+const DONE_KEY = 'hai_survey_done';
+
+const app = document.getElementById('app');
+if (store.testMode) document.getElementById('testBadge').classList.remove('hidden');
+
+// ---------- 세션 (새로고침·앱 전환 후에도 이어서 하도록 저장) ----------
+function newSession() {
+  return {
+    id: crypto.randomUUID(), step: 'consent', started: Date.now(),
+    team: null, mine: null, cell: null, plan: null,
+    answers: {}, timings: {}, video: {},
+    device: { w: innerWidth, h: innerHeight, touch: matchMedia('(pointer: coarse)').matches },
+  };
+}
+function load() {
+  try { return JSON.parse(localStorage.getItem(SESSION_KEY)); } catch { return null; }
+}
+let S = load() || newSession();
+function persist() {
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify(S)); } catch { /* 저장 공간이 없으면 이어하기만 안 될 뿐 */ }
+}
+
+let enteredAt = performance.now();
+async function go(step, { completed = false } = {}) {
+  S.timings[S.step] = (S.timings[S.step] || 0) + Math.round(performance.now() - enteredAt);
+  S.step = step;
+  persist();
+  store.saveResponse(S, completed).catch(err => console.warn(err)); // 저장 실패가 진행을 막지 않게
+  render();
+}
+
+// ---------- 화면 공통 ----------
+function setTheme(team) {
+  document.body.dataset.theme = FOCUS_TEAMS.includes(team) ? team : 'neutral';
+}
+function progress() {
+  const i = STEPS.indexOf(S.step);
+  document.getElementById('progressFill').style.width = `${Math.max(4, ((i + 1) / STEPS.length) * 100)}%`;
+}
+function nextButton(label = '다음') {
+  return `<div class="next-wrap"><button class="next" id="next" disabled>${label}</button></div>`;
+}
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function shuffle(a) { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; }
+
+// 7점 척도 (또는 -3~+3). 큰 버튼 한 줄 — 휴대폰에서 표 형태 문항은 이탈과 오응답이 많다
+function scale(name, title, { left = '전혀 그렇지 않다', right = '매우 그렇다', values = [1, 2, 3, 4, 5, 6, 7] } = {}) {
+  const v = S.answers[name];
+  return `<div class="q" data-q="${name}">
+    <div class="q-title">${title}</div>
+    <div class="scale">${values.map(x => `<button type="button" data-v="${x}" class="${v === x ? 'on' : ''}" aria-label="${x}">${x > 0 && values[0] < 0 ? '+' + x : x}</button>`).join('')}</div>
+    <div class="ends"><span>${left}</span><span>${right}</span></div>
+  </div>`;
+}
+function choice(name, title, options) {
+  const v = S.answers[name];
+  return `<div class="q" data-q="${name}">
+    <div class="q-title">${title}</div>
+    <div class="opts">${options.map(o => `<button type="button" class="opt ${v === o ? 'on' : ''}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>
+  </div>`;
+}
+// 문항 버튼 연결 + 필수 문항을 다 채우면 다음 버튼 활성화
+function wire(required, onNext) {
+  const next = document.getElementById('next');
+  const ready = () => required.every(n => S.answers[n] !== undefined && S.answers[n] !== '');
+  app.querySelectorAll('.q').forEach(q => {
+    const name = q.dataset.q;
+    q.querySelectorAll('button[data-v]').forEach(b => b.addEventListener('click', () => {
+      const raw = b.dataset.v;
+      S.answers[name] = /^-?\d+$/.test(raw) ? Number(raw) : raw;
+      q.querySelectorAll('button[data-v]').forEach(x => x.classList.toggle('on', x === b));
+      persist();
+      next.disabled = !ready();
+      if (navigator.vibrate) navigator.vibrate(8);
+    }));
+  });
+  next.disabled = !ready();
+  next.addEventListener('click', onNext);
+}
+
+// ---------- 화면별 ----------
+const screens = {
+  consent() {
+    app.innerHTML = `<section class="screen">
+      <div class="kicker">LCK 시청자 대상 연구</div>
+      <h1>AI 해설로 보는<br>LoL 명장면</h1>
+      <p>AI가 만든 해설과 함께 LoL 경기 장면 2개를 보고 느낌을 답해 주세요.</p>
+      <div class="card"><ul>
+        <li>약 <b>8분</b> 걸려요. 영상에 소리가 있으니 <b>이어폰</b>을 권해요.</li>
+        <li>이름·연락처는 받지 않아요. 응답은 연구 목적으로만 쓰여요.</li>
+        <li>언제든 그만둘 수 있고, 끝난 뒤에도 응답 삭제를 요청할 수 있어요.</li>
+        <li>끝까지 마치면 <b>넘버링된 나만의 3D 피규어</b>를 받아요 (1인 1개).</li>
+      </ul></div>
+      <label class="check"><input type="checkbox" id="age"><span>만 19세 이상이에요</span></label>
+      <label class="check"><input type="checkbox" id="agree"><span>위 내용을 읽었고, 연구 참여에 동의해요</span></label>
+      <p class="muted">HAI 팀 프로젝트 · 서형석 · 음유현 · 권순홍</p>
+    </section>${nextButton('시작하기')}`;
+    const next = document.getElementById('next');
+    const upd = () => { next.disabled = !(age.checked && agree.checked); };
+    const age = document.getElementById('age'), agree = document.getElementById('agree');
+    age.addEventListener('change', upd); agree.addEventListener('change', upd);
+    next.addEventListener('click', () => { S.answers.consent = true; go('team'); });
+  },
+
+  team() {
+    const keys = Object.keys(TEAMS);
+    app.innerHTML = `<section class="screen">
+      <div class="kicker">Q1</div>
+      <h1>가장 응원하는<br>LCK 팀은 어디인가요?</h1>
+      <div class="teams">${keys.map(k => `<button type="button" class="team ${k === 'none' ? 'wide' : ''} ${S.answers.team === k ? 'on' : ''}" data-team="${k}">
+        <b>${esc(TEAMS[k].name)}</b><span>${esc(TEAMS[k].sub)}</span></button>`).join('')}</div>
+    </section>${nextButton()}`;
+    const next = document.getElementById('next');
+    next.disabled = !S.answers.team;
+    app.querySelectorAll('.team').forEach(b => b.addEventListener('click', () => {
+      const k = b.dataset.team;
+      const changed = S.answers.team !== k;
+      S.answers.team = k;
+      app.querySelectorAll('.team').forEach(x => x.classList.toggle('on', x === b));
+      next.disabled = false;
+      setTheme(k);
+      if (changed && FOCUS_TEAMS.includes(k)) {
+        const sw = document.getElementById('sweep');
+        sw.textContent = TEAMS[k].name.toUpperCase();
+        sw.classList.remove('run'); void sw.offsetWidth; sw.classList.add('run');
+        if (navigator.vibrate) navigator.vibrate([20, 40, 20]);
+      }
+      persist();
+    }));
+    next.addEventListener('click', async () => {
+      next.disabled = true;
+      S.team = S.answers.team;
+      // 분석 대상이 아닌 팀이면 내 팀 해설을 무작위로 보여준다 (분석에서는 제외)
+      S.mine = FOCUS_TEAMS.includes(S.team) ? S.team : (Math.random() < 0.5 ? 't1' : 'geng');
+      if (!S.cell) {
+        try { S.cell = await store.assignCell(); }
+        catch (err) { console.warn(err); S.cell = { label: Math.random() < 0.5 ? 0 : 1, order: 1 + Math.floor(Math.random() * 4) }; }
+      }
+      S.plan = ORDERS[S.cell.order].map(([scene, v]) => ({ scene, version: v === 'mine' ? S.mine : 'neutral' }));
+      go('profile');
+    });
+  },
+
+  profile() {
+    const fc = FAN_CHECK[FOCUS_TEAMS.includes(S.team) ? S.team : 'other'];
+    if (!S.fanOptions) { S.fanOptions = shuffle(fc.options); persist(); }
+    const teamName = TEAMS[S.team].sub;
+    const noTeam = S.team === 'none';
+    app.innerHTML = `<section class="screen">
+      <div class="kicker">Q2</div>
+      <h1>${noTeam ? '조금만 더 알려 주세요' : `${esc(teamName)} 팬이시군요!`}</h1>
+      ${choice('fan_check', fc.q, S.fanOptions)}
+      ${noTeam ? '' : `<div class="group"><div class="group-title">${esc(teamName)}에 대한 마음</div>
+        ${scale('id1', '나는 스스로를 이 팀의 열성 팬이라고 생각한다.')}
+        ${scale('id2', '이 팀이 지면 내 일처럼 속상하다.')}
+        ${scale('id3', '이 팀의 팬이라는 것은 나에게 중요하다.')}
+      </div>`}
+      ${choice('watch', 'LCK 경기를 얼마나 자주 보나요?', ['거의 안 본다', '가끔 본다', '일주일에 한 번 이상', '거의 모든 경기를 본다'])}
+    </section>${nextButton()}`;
+    wire(noTeam ? ['fan_check', 'watch'] : ['fan_check', 'id1', 'id2', 'id3', 'watch'], () => go('clip0'));
+  },
+
+  clip0() { clip(0); },
+  clip1() { clip(1); },
+  rate0() { rate(0); },
+  rate1() { rate(1); },
+
+  post() {
+    app.innerHTML = `<section class="screen">
+      <div class="kicker">마지막</div>
+      <h1>거의 다 왔어요</h1>
+      ${choice('label_seen', '영상 위에 해설의 관점(예: “○○ 팬 관점”)을 알려주는 표시가 있었나요?', ['있었다', '없었다', '잘 모르겠다'])}
+      <div class="q" data-q="team_again"><div class="q-title">응원하는 팀을 한 번 더 골라 주세요.</div>
+        <select id="teamAgain"><option value="">선택해 주세요</option>
+          ${Object.keys(TEAMS).map(k => `<option value="${k}" ${S.answers.team_again === k ? 'selected' : ''}>${esc(TEAMS[k].sub)}</option>`).join('')}
+        </select></div>
+      ${choice('age', '나이대', ['19–24세', '25–29세', '30–34세', '35세 이상'])}
+      ${choice('gender', '성별', ['남성', '여성', '응답하지 않음'])}
+      <div class="q"><div class="q-title">가장 기억에 남는 해설 한마디가 있다면? <span class="muted">(선택)</span></div>
+        <textarea id="memo" rows="2" maxlength="200">${esc(S.answers.memo || '')}</textarea></div>
+    </section>${nextButton('제출하기')}`;
+    const sel = document.getElementById('teamAgain');
+    const memo = document.getElementById('memo');
+    sel.addEventListener('change', () => {
+      S.answers.team_again = sel.value || undefined;
+      persist();
+      document.getElementById('next').disabled = !['label_seen', 'team_again', 'age', 'gender'].every(n => S.answers[n]);
+    });
+    memo.addEventListener('input', () => { S.answers.memo = memo.value; persist(); });
+    wire(['label_seen', 'team_again', 'age', 'gender'], () => go('debrief', { completed: true }));
+  },
+
+  debrief() {
+    app.innerHTML = `<section class="screen">
+      <div class="kicker">참여해 주셔서 감사해요</div>
+      <h1>이 연구에 대해</h1>
+      <div class="card">
+        <p>오늘 들은 해설은 모두 <b>AI가 만든 해설</b>이에요.</p>
+        <p>그중 하나는 <b>일부러 한 팀의 편을 들도록</b> 만들었어요. 해설의 관점이 시청의 재미와 신뢰에 어떤 영향을 주는지 알아보기 위해서예요. 일부 참가자에게는 해설의 관점을 알려주는 표시도 함께 보여 드렸어요.</p>
+        <p style="margin:0">해설 속 평가나 감정 표현은 실제 선수·팀에 대한 연구진의 의견이 아니에요.</p>
+      </div>
+      <p class="muted">응답을 연구에서 빼고 싶다면 아래 버튼을 눌러 주세요. 피규어는 그대로 받을 수 있어요.</p>
+      <button type="button" class="opt" id="withdraw">내 응답을 연구에서 빼 주세요</button>
+      <p id="wmsg" class="muted"></p>
+    </section>${nextButton('🎁 내 피규어 받으러 가기')}`;
+    document.getElementById('withdraw').addEventListener('click', async e => {
+      e.target.disabled = true;
+      try { await store.withdraw(S.id); document.getElementById('wmsg').textContent = '응답을 연구에서 제외했어요.'; }
+      catch { document.getElementById('wmsg').textContent = '요청에 실패했어요. 잠시 뒤 다시 눌러 주세요.'; e.target.disabled = false; }
+    });
+    const next = document.getElementById('next');
+    next.disabled = false;
+    next.addEventListener('click', async () => {
+      next.disabled = true; next.textContent = '피규어 준비 중…';
+      try {
+        const { no, tier } = await store.claimFigure(S.id);
+        const team = FOCUS_TEAMS.includes(S.team) ? S.team : 't1';
+        const color = TEAMS[team].figure.main.slice(1);
+        const url = `figure.html?open=1#team=${team}&tier=${tier}&no=${no}&color=${color}`;
+        localStorage.setItem(DONE_KEY, `figure.html#team=${team}&tier=${tier}&no=${no}&color=${color}`);
+        location.href = url;
+      } catch (err) {
+        console.warn(err);
+        next.disabled = false; next.textContent = '다시 시도하기';
+      }
+    });
+  },
+};
+
+// 영상 화면: 끝까지 봐야 다음으로. 앞으로 건너뛰기는 막는다.
+function clip(i) {
+  const { scene, version } = S.plan[i];
+  const showLabel = S.cell.label === 1;
+  app.innerHTML = `<section class="screen">
+    <div class="kicker">ROUND ${i + 1} / 2</div>
+    <h1>${i === 0 ? '첫 번째' : '두 번째'} 장면</h1>
+    <p class="muted">🔊 소리를 켜고 끝까지 봐 주세요. 영상이 끝나면 다음으로 넘어갈 수 있어요.</p>
+    <div class="broadcast">
+      <video id="vid" playsinline webkit-playsinline preload="auto" src="${STIMULI[scene][version]}"></video>
+      <div class="live"><i></i><b>REPLAY</b></div>
+      ${showLabel ? `<div class="label">${LABELS[version]}</div>` : ''}
+      <button type="button" class="play" id="play"><div><span>▶</span><em>탭해서 재생</em></div></button>
+      <div class="vbar"><div id="vfill"></div></div>
+    </div>
+  </section>${nextButton('평가하러 가기')}`;
+  const v = document.getElementById('vid');
+  const play = document.getElementById('play');
+  const fill = document.getElementById('vfill');
+  const next = document.getElementById('next');
+  const stat = S.video[i] = S.video[i] || { scene, version, plays: 0, pauses: 0, seekBlocked: 0, ended: false };
+  let maxT = 0;
+  next.disabled = !stat.ended;
+
+  play.addEventListener('click', () => {
+    v.play().then(() => { play.classList.add('hidden'); stat.plays++; }).catch(() => { play.querySelector('em').textContent = '다시 탭해 주세요'; });
+  });
+  v.addEventListener('click', () => { if (!v.paused) { v.pause(); } });
+  v.addEventListener('pause', () => {
+    if (v.ended) return;
+    stat.pauses++;
+    play.classList.remove('hidden');
+    play.querySelector('em').textContent = '탭해서 이어서 재생';
+  });
+  v.addEventListener('timeupdate', () => {
+    if (v.currentTime > maxT + 1.2) { v.currentTime = maxT; stat.seekBlocked++; return; }
+    maxT = Math.max(maxT, v.currentTime);
+    fill.style.width = `${(v.currentTime / (v.duration || 1)) * 100}%`;
+  });
+  v.addEventListener('ended', () => {
+    stat.ended = true; stat.duration = v.duration;
+    next.disabled = false;
+    play.classList.remove('hidden');
+    play.querySelector('span').textContent = '↺';
+    play.querySelector('em').textContent = '다시 보기';
+    persist();
+  });
+  next.addEventListener('click', () => { v.pause(); go(`rate${i}`); });
+}
+
+// 평가 화면: 재미 3 · 신뢰 3 · 편향 지각 · 내용 확인 (+ 두 번째에는 주의 확인 문항)
+function rate(i) {
+  const { scene } = S.plan[i];
+  const chk = SCENE_CHECK[scene];
+  const p = `c${i}_`;
+  app.innerHTML = `<section class="screen">
+    <div class="kicker">ROUND ${i + 1} / 2 · 평가</div>
+    <h1>방금 본 장면과 해설은<br>어땠나요?</h1>
+    <div class="group"><div class="group-title">재미</div>
+      ${scale(p + 'enj1', '이 영상을 재미있게 보았다.')}
+      ${scale(p + 'enj2', '이 해설과 함께 장면을 보는 것이 즐거웠다.')}
+      ${scale(p + 'enj3', '이런 해설이라면 경기를 더 보고 싶다.')}
+    </div>
+    <div class="group"><div class="group-title">신뢰</div>
+      ${scale(p + 'tru1', '이 해설은 믿을 만하다.')}
+      ${i === 1 ? scale('attention', '집중 확인 문항입니다. 이 문항에는 <b>5</b>를 선택해 주세요.') : ''}
+      ${scale(p + 'tru2', '이 해설은 경기 상황을 정확하게 전달했다.')}
+      ${scale(p + 'tru3', '이 해설이 전한 정보를 신뢰할 수 있다.')}
+    </div>
+    <div class="group"><div class="group-title">해설의 방향</div>
+      ${scale(p + 'bias', '이 해설은 어느 팀에 더 유리하게 말했나요?', { values: [-3, -2, -1, 0, 1, 2, 3], left: '젠지에 유리', right: 'T1에 유리' })}
+    </div>
+    ${choice(p + 'check', chk.q, chk.options)}
+  </section>${nextButton(i === 0 ? '두 번째 장면으로' : '다음')}`;
+  const req = ['enj1', 'enj2', 'enj3', 'tru1', 'tru2', 'tru3', 'bias', 'check'].map(n => p + n);
+  if (i === 1) req.push('attention');
+  wire(req, () => go(i === 0 ? 'clip1' : 'post'));
+}
+
+// ---------- 시작 ----------
+function render() {
+  setTheme(S.team || S.answers.team);
+  progress();
+  enteredAt = performance.now();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  (screens[S.step] || screens.consent)();
+}
+
+const done = localStorage.getItem(DONE_KEY);
+// 테스트 모드에서만 ?retake=1 로 다시 해 볼 수 있다
+const retake = store.testMode && new URLSearchParams(location.search).get('retake') === '1';
+if (retake) { localStorage.removeItem(SESSION_KEY); localStorage.removeItem(DONE_KEY); S = newSession(); }
+if (done && !retake) {
+  app.innerHTML = `<section class="screen">
+    <div class="kicker">이미 참여했어요</div>
+    <h1>참여해 주셔서 감사해요!</h1>
+    <p>설문은 1인 1회만 참여할 수 있어요. 받은 피규어는 언제든 다시 볼 수 있어요.</p>
+  </section><div class="next-wrap"><a class="next" style="display:grid;place-items:center;text-decoration:none" href="${done}">내 피규어 보러 가기</a></div>`;
+} else {
+  render();
+}
