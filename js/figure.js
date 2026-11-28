@@ -1,4 +1,4 @@
-// 나만의 피규어: 캡슐 개봉 → 등급 공개 → 자유 회전·확대·기울이기·흔들기 → 도색 → 저장
+// 나만의 피규어: 캡슐 개봉 → 등급 공개 → 손으로 돌리기(놓으면 제자리로)·확대·점프 → 도색 → 저장
 // 지금 피규어는 three.js 도형으로 만든 임시 모델이다. 실제 서비스에서는 Meshy로 변환한 GLB를 불러온다.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -312,27 +312,84 @@ function updateBursts(dt) {
   }
 }
 
-// ---------- 캡슐 (개봉 연출) ----------
+// ---------- 캡슐 ----------
+// 세 번 두드려 연다: 두드릴수록 흔들림과 틈새 빛이 커지고, 두 번째부터 틈새 빛이 등급 색으로 바뀐다.
+// 마지막에는 위 뚜껑이 튀어 오르고, 안에서 빛기둥과 함께 피규어가 솟아오른다.
+const TIER_COLOR = { legendary: '#ffd36e', rare: '#7fb8ff', normal: '#fff4e0' };
 const capsule = new THREE.Group();
 const capTop = mesh(new THREE.SphereGeometry(0.85, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2),
   new THREE.MeshPhysicalMaterial({ color: '#2a2f3a', metalness: 0.2, roughness: 0.08, clearcoat: 1, iridescence: 0.8, iridescenceIOR: 1.6, transparent: true }));
 const capBottom = mesh(new THREE.SphereGeometry(0.85, 48, 24, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
   new THREE.MeshPhysicalMaterial({ color: '#15171d', metalness: 0.5, roughness: 0.35, transparent: true }));
-const capBand = mesh(new THREE.TorusGeometry(0.85, 0.06, 12, 48), new THREE.MeshPhysicalMaterial({ color: '#e8c45a', metalness: 1, roughness: 0.2, transparent: true }));
+const capBand = mesh(new THREE.TorusGeometry(0.85, 0.06, 12, 48),
+  new THREE.MeshPhysicalMaterial({ color: '#e8c45a', metalness: 1, roughness: 0.2, transparent: true }));
 capBand.rotation.x = Math.PI / 2;
-capsule.add(capTop, capBottom, capBand);
+const seam = mesh(new THREE.TorusGeometry(0.875, 0.03, 8, 64), new THREE.MeshBasicMaterial({
+  color: '#ffffff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+seam.rotation.x = Math.PI / 2;
+capsule.add(capTop, capBottom, capBand, seam);
 capsule.position.y = 1.2;
 
+// 빛기둥과 후광: 피규어 뒤에서 퍼지는 빛
+const rayCanvas = document.createElement('canvas');
+rayCanvas.width = 32; rayCanvas.height = 256;
+{
+  const g = rayCanvas.getContext('2d');
+  const grd = g.createLinearGradient(0, 256, 0, 0);
+  grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 32, 256);
+}
+const rayTex = new THREE.CanvasTexture(rayCanvas);
+const rays = new THREE.Group();
+rays.position.set(0, 1.2, -0.6);
+for (let i = 0; i < 12; i++) {
+  const geo = new THREE.PlaneGeometry(0.22 + Math.random() * 0.25, 4.2);
+  geo.translate(0, 2.1, 0);
+  const r = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+    map: rayTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  r.rotation.z = (i / 12) * Math.PI * 2;
+  rays.add(r);
+}
+scene.add(rays);
+const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+halo.position.set(0, 1.2, 0.2);
+scene.add(halo);
+const coreLight = new THREE.PointLight('#ffffff', 0, 8);
+coreLight.position.set(0, 1.2, 1.2);
+scene.add(coreLight);
+
+let taps = 0, capShake = 0, opening = -1;
+function tapCapsule() {
+  if (revealed || opening >= 0) return;
+  if (!state.tier) state.tier = rollTier();                          // 시제품 단독 실행일 때만
+  if (!state.no) state.no = Math.floor(Math.random() * TOTAL) + 1;   // 설문을 거치면 서버가 정한 값이 온다
+  taps++;
+  capShake = 0.6 + taps * 0.25;
+  const c = new THREE.Color(taps >= 2 ? TIER_COLOR[state.tier] : '#ffffff');
+  seam.material.color.copy(c);
+  seam.material.opacity = 0.25 * taps;
+  coreLight.color.copy(c);
+  coreLight.intensity = taps * 1.5;
+  if (navigator.vibrate) navigator.vibrate(25 + taps * 15);
+  document.querySelectorAll('#tapDots i').forEach((d, i) => d.classList.toggle('on', i < taps));
+  if (taps >= 3) {
+    refreshAll();
+    opening = 0;
+    document.getElementById('openBtn').disabled = true;
+  }
+}
+
 // ---------- 카메라·확대 ----------
-let zoom = 1;
+let zoom = 1, camShake = 0;
 function placeCamera() {
   const w = window.innerWidth, h = window.innerHeight;
   camera.aspect = w / h;
   const portrait = camera.aspect < 0.8;
   camera.fov = portrait ? 38 : 30;
-  const dist = (portrait ? 9.4 : 9.4) * zoom;
-  camera.position.set(0, PIVOT_Y + 0.45 * zoom, dist);
-  camera.lookAt(0, PIVOT_Y, 0);
+  const dist = 9.4 * zoom;
+  const jx = (Math.random() - 0.5) * camShake, jy = (Math.random() - 0.5) * camShake;
+  camera.position.set(jx, PIVOT_Y + 0.45 * zoom + jy, dist);
+  camera.lookAt(jx * 0.5, PIVOT_Y + jy * 0.5, 0);
   // 아래쪽 조작 패널에 가리지 않도록 화면 속 피규어를 위로 올린다
   camera.setViewOffset(w, h, 0, h * 0.15, w, h);
   camera.updateProjectionMatrix();
@@ -344,28 +401,24 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-// ---------- 조작: 자유 회전(위·아래·뒤 모두) + 관성 + 핀치 확대 ----------
-// 드래그 방향 그대로 화면 기준 축으로 돌린다 (트랙볼). 위아래 제한이 없어서 정수리·발밑·바닥 각인까지 볼 수 있다.
+// ---------- 손으로 돌리기 ----------
+// 손가락이 움직인 만큼 그대로 따라온다: 좌우 = 피규어 세로축 회전, 위아래 = 앞뒤로 젖히기(±83°, 정수리·발밑까지).
+// 손을 놓으면 스프링처럼 부드럽게 원래 자세로 돌아온다 (살짝 튕긴 뒤 자리 잡음).
 const AX_Y = new THREE.Vector3(0, 1, 0), AX_X = new THREE.Vector3(1, 0, 0);
-const userQ = new THREE.Quaternion().setFromAxisAngle(AX_Y, 0.35);
-const tiltQ = new THREE.Quaternion();
-const tmpQ = new THREE.Quaternion();
-let vx = 0, vy = 0;
-let lastInteract = 0;
+const REST_YAW = 0.35, PITCH_MAX = 1.45;
+const SPRING_K = 14, SPRING_C = 2 * 0.78 * Math.sqrt(SPRING_K); // 감쇠비 0.78: 한 번 살짝 지나쳤다가 멈춤
+let yaw = REST_YAW, pitch = 0, vYaw = 0, vPitch = 0;
+let dragVel = { yaw: 0, pitch: 0, t: 0 };
 const pointers = new Map();
-let pinch0 = null;
+let pinch0 = null, tapStart = null, lastTap = 0;
+const qx = new THREE.Quaternion(), qy = new THREE.Quaternion();
 
-function rotateBy(dx, dy) {
-  userQ.premultiply(tmpQ.setFromAxisAngle(AX_Y, dx));
-  userQ.premultiply(tmpQ.setFromAxisAngle(AX_X, dy));
-  userQ.normalize();
-}
 canvas.addEventListener('pointerdown', e => {
-  if (!revealed) return;
+  if (!revealed) { tapCapsule(); return; }
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  vx = vy = 0;
-  lastInteract = performance.now();
+  vYaw = vPitch = 0;
+  tapStart = { x: e.clientX, y: e.clientY, t: performance.now() };
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom };
@@ -376,131 +429,88 @@ canvas.addEventListener('pointermove', e => {
   if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY;
-  lastInteract = performance.now();
   if (pointers.size >= 2 && pinch0) {
     const [a, b] = [...pointers.values()];
     zoom = THREE.MathUtils.clamp(pinch0.zoom * pinch0.d / Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), 0.5, 1.6);
     placeCamera();
     return;
   }
-  const k = 0.0085; // 화면 너비만큼 끌면 약 반 바퀴
-  rotateBy(dx * k, dy * k);
-  vx = dx * k; vy = dy * k;
+  const k = Math.PI / Math.max(320, window.innerWidth); // 화면 너비만큼 끌면 반 바퀴
+  yaw += dx * k;
+  pitch = THREE.MathUtils.clamp(pitch + dy * k, -PITCH_MAX, PITCH_MAX);
+  const now = performance.now(), dt = Math.max(1, now - dragVel.t) / 1000;
+  dragVel = { yaw: (dx * k) / dt, pitch: (dy * k) / dt, t: now };
 });
 function endPointer(e) {
+  if (!pointers.has(e.pointerId)) return;
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinch0 = null;
+  if (pointers.size === 0) {
+    // 튕기듯 놓으면 그 속도를 이어받은 뒤 제자리로 돌아온다
+    const fresh = performance.now() - dragVel.t < 80;
+    vYaw = fresh ? THREE.MathUtils.clamp(dragVel.yaw, -12, 12) : 0;
+    vPitch = fresh ? THREE.MathUtils.clamp(dragVel.pitch, -8, 8) : 0;
+    // 두 번 톡 치면 점프
+    if (tapStart && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) < 10 && performance.now() - tapStart.t < 250) {
+      if (performance.now() - lastTap < 320) { shake(); lastTap = 0; } else lastTap = performance.now();
+    }
+  }
 }
-canvas.addEventListener('pointerup', endPointer);
-canvas.addEventListener('pointercancel', endPointer);
+// 손가락이 화면 밖이나 패널 위에서 떨어져도 놓친 것으로 남지 않게 창 전체에서 받는다
+window.addEventListener('pointerup', endPointer);
+window.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('lostpointercapture', endPointer);
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
   zoom = THREE.MathUtils.clamp(zoom * (1 + e.deltaY * 0.001), 0.5, 1.6);
   placeCamera();
-  lastInteract = performance.now();
 }, { passive: false });
-canvas.addEventListener('dblclick', () => revealed && shake()); // PC에서 흔들기 시험용
 
-// 손을 떼고 잠시 지나면 천천히 똑바로 서며 자동 회전
-const euler = new THREE.Euler(0, 0, 0, 'YXZ');
-const uprightQ = new THREE.Quaternion();
-function settleUpright(dt) {
-  euler.setFromQuaternion(userQ, 'YXZ');
-  uprightQ.setFromAxisAngle(AX_Y, euler.y);
-  userQ.slerp(uprightQ, Math.min(1, dt * 1.4));
+function springBack(dt, now) {
+  // 여러 바퀴 돌렸어도 가장 가까운 '정면'으로 돌아온다. 쉬는 동안에는 숨 쉬듯 아주 조금 흔들린다
+  const turns = Math.round((yaw - REST_YAW) / (Math.PI * 2));
+  const yawTarget = REST_YAW + turns * Math.PI * 2 + Math.sin(now / 1700) * 0.12;
+  const pitchTarget = Math.sin(now / 1300) * 0.04;
+  vYaw += (SPRING_K * (yawTarget - yaw) - SPRING_C * vYaw) * dt;
+  vPitch += (SPRING_K * (pitchTarget - pitch) - SPRING_C * vPitch) * dt;
+  yaw += vYaw * dt;
+  pitch = THREE.MathUtils.clamp(pitch + vPitch * dt, -PITCH_MAX, PITCH_MAX);
 }
-function resetView() {
-  vx = vy = 0; zoom = 1; placeCamera();
-  lastInteract = 0;
-}
+function resetView() { zoom = 1; placeCamera(); }
 
-// ---------- 기울이기·흔들기 ----------
-// 폰을 기울인 만큼 피규어도 크게 기울어진다 (좌우 ±65°, 앞뒤 ±50°). 오래 들고 있으면 기준 각도가 천천히 따라온다.
-let tiltOn = false, tiltYaw = 0, tiltPitch = 0, beta0 = null, gammaF = 0, betaF = 0;
-function onOrient(e) {
-  if (e.gamma == null) return;
-  tiltOn = true;
-  let gamma = e.gamma, beta = e.beta;
-  const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
-  if (ang === 90) [gamma, beta] = [-beta, gamma];
-  else if (ang === -90 || ang === 270) [gamma, beta] = [beta, -gamma];
-  if (beta0 === null) beta0 = beta;
-  beta0 += (beta - beta0) * 0.004;
-  gammaF += (gamma - gammaF) * 0.35;
-  betaF += (beta - betaF) * 0.35;
-  const clamp = v => Math.max(-1, Math.min(1, v));
-  tiltYaw = clamp(gammaF / 40) * 1.13;
-  tiltPitch = clamp((betaF - beta0) / 35) * 0.87;
-}
-let lastAcc = null, lastShake = 0;
-function onMotion(e) {
-  const a = e.accelerationIncludingGravity;
-  if (!a || a.x == null) return;
-  if (lastAcc) {
-    const d = Math.abs(a.x - lastAcc.x) + Math.abs(a.y - lastAcc.y) + Math.abs(a.z - lastAcc.z);
-    const now = performance.now();
-    if (d > 22 && now - lastShake > 700) { lastShake = now; shake(); }
-  }
-  lastAcc = { x: a.x, y: a.y, z: a.z };
-}
 function shake() {
   if (hopY === 0) hopV = 3.2;
-  vx += 0.2;
+  vYaw += 4;
   burst(state.tier === 'legendary' ? 140 : 90);
   if (navigator.vibrate) navigator.vibrate(30);
 }
-async function enableTilt() {
-  try {
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      const r = await DeviceOrientationEvent.requestPermission();
-      if (r !== 'granted') { toast('기울기 권한이 거절되었어요. 드래그로 돌려 보세요'); return; }
-      if (typeof DeviceMotionEvent?.requestPermission === 'function') await DeviceMotionEvent.requestPermission();
-    }
-  } catch (err) {
-    toast('기울기 센서를 켤 수 없어요 (HTTPS 주소에서만 동작해요)');
-    return;
-  }
-  window.addEventListener('deviceorientation', onOrient);
-  window.addEventListener('devicemotion', onMotion);
-  beta0 = null;
-  setTimeout(() => { if (!tiltOn) toast('이 기기에는 기울기 센서가 없어요. 드래그로 돌리고, 더블클릭하면 흔들기예요'); }, 1200);
-  document.getElementById('tiltBtn').textContent = '📱 기울기 켜짐';
-}
 
 // ---------- 개봉 ----------
-let revealed = false, revealT = 0, opening = -1;
+let revealed = false, revealT = 0, raysT = 0;
 let hopY = 0, hopV = 0;
 let recording = null;
 
 function reveal(instant) {
   revealed = true;
   revealT = instant ? 1 : 0;
+  raysT = instant || state.tier === 'normal' ? 99 : 0;
   document.getElementById('intro').classList.add('hidden');
   document.getElementById('panel').classList.remove('hidden');
+  setAmbientSparkles();
   const badge = document.getElementById('tierBadge');
   badge.textContent = TIERS.find(t => t.key === state.tier).label;
   badge.className = 'tier ' + state.tier;
   if (!instant) {
-    flash();
-    burst(state.tier === 'legendary' ? 220 : 120);
-    if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
+    const c = new THREE.Color(TIER_COLOR[state.tier]);
+    rays.children.forEach(r => r.material.color.copy(c));
+    halo.material.color.copy(c);
+    burst(state.tier === 'legendary' ? 240 : state.tier === 'rare' ? 150 : 90);
+    camShake = state.tier === 'legendary' ? 0.22 : 0.12;
+    if (navigator.vibrate) navigator.vibrate(state.tier === 'legendary' ? [60, 40, 60, 40, 120] : [40, 60, 40]);
   }
   writeHash(); // ?open=1 을 지워서, 저장한 링크는 다시 열어도 캡슐 없이 바로 보이게
 }
-function flash() {
-  const f = document.createElement('div');
-  f.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:.85;pointer-events:none;transition:opacity .6s ease-out;z-index:5';
-  document.body.appendChild(f);
-  requestAnimationFrame(() => requestAnimationFrame(() => { f.style.opacity = '0'; }));
-  setTimeout(() => f.remove(), 700);
-}
-document.getElementById('openBtn').addEventListener('click', () => {
-  if (opening >= 0) return;
-  if (!state.tier) state.tier = rollTier();                          // 시제품 단독 실행일 때만
-  if (!state.no) state.no = Math.floor(Math.random() * TOTAL) + 1;   // 설문을 거치면 서버가 정한 값이 온다
-  refreshAll();
-  opening = 0;
-});
+document.getElementById('openBtn').addEventListener('click', tapCapsule);
 
 // ---------- 팀·도색 UI ----------
 const swatchBox = document.getElementById('swatches');
@@ -522,7 +532,6 @@ document.querySelectorAll('#teamSeg button').forEach(b => b.addEventListener('cl
   state.color = fig().main;
   refreshAll();
 }));
-document.getElementById('tiltBtn').addEventListener('click', enableTilt);
 document.getElementById('resetBtn').addEventListener('click', resetView);
 
 function refreshAll() {
@@ -530,7 +539,7 @@ function refreshAll() {
   document.querySelectorAll('#teamSeg button').forEach(b => b.classList.toggle('on', b.dataset.team === state.team));
   document.getElementById('serial').textContent = state.no ? `No. ${String(state.no).padStart(2, '0')} / ${TOTAL}` : `No. -- / ${TOTAL}`;
   applyColors();
-  if (state.tier) { applyTier(); setAmbientSparkles(); }
+  if (state.tier) { applyTier(); if (revealed) setAmbientSparkles(); } // 개봉 전에는 등급이 드러나지 않게
   if (revealed) writeHash();
   paintBackground();
   paintPlate();
@@ -597,8 +606,7 @@ document.getElementById('saveVideo').addEventListener('click', () => {
     deliver(new Blob(chunks, { type }), fileBase() + (type.includes('mp4') ? '.mp4' : '.webm'));
     toast('360° 영상을 저장했어요');
   };
-  euler.setFromQuaternion(userQ, 'YXZ');
-  recording = { start: performance.now(), from: euler.y, dur: 4500, rec };
+  recording = { start: performance.now(), from: yaw, dur: 4500, rec };
   rec.start();
   toast('360° 영상 녹화 중… (4.5초)');
 });
@@ -617,7 +625,7 @@ document.getElementById('copyLink').addEventListener('click', async () => {
 
 // ---------- 매 프레임 ----------
 const clock = new THREE.Clock();
-const tiltEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const easeOutBack = t => 1 + 2.4 * Math.pow(t - 1, 3) + 1.4 * Math.pow(t - 1, 2);
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const now = performance.now();
@@ -625,51 +633,61 @@ function tick() {
   if (!revealed) {
     if (!capsule.parent) scene.add(capsule);
     figure.visible = false;
+    capShake *= Math.pow(0.02, dt); // 두드린 뒤 흔들림이 잦아듦
+    const idle = Math.sin(now / 900) > 0.7 ? 0.05 : 0.012;
     if (opening < 0) {
-      capsule.rotation.z = Math.sin(now / 180) * 0.08 * (Math.sin(now / 900) > 0.6 ? 1 : 0.15);
+      capsule.rotation.z = Math.sin(now / 45) * 0.12 * capShake + Math.sin(now / 180) * idle;
       capsule.rotation.y += dt * 0.6;
+      seam.material.opacity = Math.max(0, 0.25 * taps + Math.sin(now / 120) * 0.08 * taps);
     } else {
+      // 개봉 직전 0.55초: 점점 세게 떨리고 틈새 빛과 후광이 차오른다
       opening += dt;
-      capsule.rotation.z = Math.sin(opening * 60) * 0.12;
-      if (opening > 0.6) reveal(false);
+      const p = Math.min(1, opening / 0.55);
+      capsule.rotation.z = Math.sin(now / 28) * 0.16 * (0.5 + p);
+      capsule.position.x = Math.sin(now / 23) * 0.04 * p;
+      seam.material.opacity = 0.8 + p * 0.2;
+      coreLight.intensity = 5 + p * 25;
+      halo.material.opacity = p * 0.9;
+      halo.scale.setScalar(1 + p * 2.5);
+      if (opening >= 0.55) reveal(false);
     }
   } else {
     figure.visible = true;
-    revealT = Math.min(1, revealT + dt * 1.6);
-    const k = revealT;
-    const ease = 1 - Math.pow(2, -10 * k) * Math.cos(k * 10.5); // 살짝 튕기는 등장
-    figure.scale.setScalar(Math.max(0.001, ease));
+    revealT = Math.min(1, revealT + dt / 0.75);
+    figure.scale.setScalar(Math.max(0.001, 0.25 + 0.75 * easeOutBack(revealT)));
+    figure.position.y = -PIVOT_Y - (1 - Math.min(1, revealT * 1.3)) * 0.7; // 캡슐 안에서 솟아오름
+
     if (capsule.parent) {
-      capTop.position.y += dt * 6; capBottom.position.y -= dt * 6;
-      capTop.rotation.z += dt * 4;
-      for (const m of [capTop.material, capBottom.material, capBand.material]) m.opacity = Math.max(0, m.opacity - dt * 2.5);
+      // 뚜껑은 회전하며 위·뒤로 튀어 오르고, 아래 반쪽은 가라앉으며 사라진다
+      capTop.position.y += dt * 5.5; capTop.position.z -= dt * 2.5;
+      capTop.rotation.x -= dt * 5; capTop.rotation.z += dt * 3;
+      capBottom.position.y -= dt * 3; capBottom.rotation.x += dt * 1.2;
+      capBand.position.y -= dt * 3; seam.position.y -= dt * 3;
+      for (const m of [capTop.material, capBottom.material, capBand.material, seam.material]) m.opacity = Math.max(0, m.opacity - dt * 2.4);
       if (capTop.material.opacity <= 0) scene.remove(capsule);
     }
+    // 후광은 크게 번쩍인 뒤 사라지고, 빛기둥은 레어·레전더리에서 1.6초간 돌며 사라진다
+    halo.material.opacity = Math.max(0, halo.material.opacity - dt * 1.6);
+    halo.scale.multiplyScalar(1 + dt * 1.5);
+    coreLight.intensity = Math.max(0, coreLight.intensity - dt * 30);
+    raysT += dt;
+    const rayA = raysT < 0.25 ? raysT / 0.25 : Math.max(0, 1 - (raysT - 0.25) / 1.35);
+    rays.visible = rayA > 0;
+    rays.rotation.z += dt * 0.6;
+    rays.children.forEach((r, i) => { r.material.opacity = rayA * (0.35 + 0.25 * Math.sin(now / 90 + i)); });
+    rays.scale.setScalar(0.6 + Math.min(1, raysT * 2) * (state.tier === 'legendary' ? 0.9 : 0.6));
+    if (camShake > 0.001) { camShake *= Math.pow(0.01, dt); placeCamera(); }
 
     if (recording) {
-      // 360° 영상: 똑바로 세워 정확히 한 바퀴
       const p = Math.min(1, (now - recording.start) / recording.dur);
-      userQ.setFromAxisAngle(AX_Y, recording.from + p * Math.PI * 2);
-      tiltQ.identity();
+      yaw = recording.from + p * Math.PI * 2; pitch = 0; vYaw = vPitch = 0;
       if (p >= 1) { recording.rec.stop(); recording = null; }
-    } else {
-      const holding = pointers.size > 0;
-      if (!holding) {
-        if (Math.abs(vx) + Math.abs(vy) > 1e-4) { rotateBy(vx, vy); vx *= 0.94; vy *= 0.94; }
-        if (now - lastInteract > 3000) {
-          settleUpright(dt);
-          if (!tiltOn) rotateBy(dt * 0.45, 0);
-        }
-      }
-      tiltEuler.set(tiltOn ? tiltPitch : 0, tiltOn ? tiltYaw : 0, 0, 'YXZ');
-      tmpQ.setFromEuler(tiltEuler);
-      tiltQ.slerp(tmpQ, Math.min(1, dt * 10));
+    } else if (pointers.size === 0) {
+      springBack(dt, now);
     }
-    pivot.quaternion.copy(tiltQ).multiply(userQ);
-
-    // 반사광이 기울기를 따라 흘러가게 → 실물을 손에 들고 돌려 보는 느낌
-    key.position.set(2.5 - tiltYaw * 4, 4 + tiltPitch * 5, 4);
-    rim.position.set(-3 + tiltYaw * 3, 2.5, -3);
+    qy.setFromAxisAngle(AX_Y, yaw);
+    qx.setFromAxisAngle(AX_X, pitch);
+    pivot.quaternion.copy(qx).multiply(qy);
 
     if (hopV !== 0 || hopY > 0) {
       hopV -= 14 * dt; hopY += hopV * dt;

@@ -54,3 +54,8 @@ input[type=color] { width: 32px; height: 32px; padding: 0; border: none; backgro
 .save { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .save button { font-size: 12px; padding: 10px 4px; }
 .toast { min-height: 16px; font-size: 12px; color: var(--gold); margin: 4px 0 0; text-align: center; }
+
+.tap-dots { display: flex; justify-content: center; gap: 8px; margin: 0 0 14px; }
+.tap-dots i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.5); transition: background .2s, transform .2s; }
+.tap-dots i.on { background: #fff; transform: scale(1.25); }
+button.primary:disabled { opacity: .5; }
